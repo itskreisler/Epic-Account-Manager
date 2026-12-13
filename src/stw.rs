@@ -27,7 +27,7 @@ struct ApiMission {
 
 #[derive(Debug, Deserialize)]
 struct ImageVariants {
-    dark: String,
+    white: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -189,10 +189,10 @@ pub fn fetch_missions(locale: &str, previous: Option<&StwMissions>) -> Result<St
     sort_missions(&mut missions);
 
     let mut required_assets = BTreeMap::new();
-    required_assets.insert("icons.vbucks".to_string(), payload.assets.icons.vbucks.dark);
+    required_assets.insert("icons.vbucks".to_string(), payload.assets.icons.vbucks.white);
     required_assets.insert(
         "icons.powerLevel".to_string(),
-        payload.assets.icons.power_level.dark,
+        payload.assets.icons.power_level.white,
     );
     for mission in &missions {
         let image = payload
@@ -205,7 +205,7 @@ pub fn fetch_missions(locale: &str, previous: Option<&StwMissions>) -> Result<St
                     "The mission API did not include an image for a mission.",
                 )
             })?;
-        required_assets.insert(format!("missions.{}", mission.asset_id), image.dark.clone());
+        required_assets.insert(format!("missions.{}", mission.asset_id), image.white.clone());
     }
 
     let previous_assets = previous.map(|cached| &cached.assets);
@@ -243,12 +243,12 @@ mod tests {
           ],
           "assets": {
             "missions": {
-              "ride-the-lightning": {"dark": "https://stw-daily.vercel.app/stw/dark/Ride.png"},
-              "fight-the-storm": {"dark": "https://stw-daily.vercel.app/stw/dark/Fight.png"}
+              "ride-the-lightning": {"white": "https://stw-daily.vercel.app/stw/white/Ride.png"},
+              "fight-the-storm": {"white": "https://stw-daily.vercel.app/stw/white/Fight.png"}
             },
             "icons": {
-              "vbucks": {"dark": "https://stw-daily.vercel.app/stw/dark/V_Bucks.png"},
-              "powerLevel": {"dark": "https://stw-daily.vercel.app/stw/dark/bolt.png"}
+              "vbucks": {"white": "https://stw-daily.vercel.app/stw/white/V_Bucks.png"},
+              "powerLevel": {"white": "https://stw-daily.vercel.app/stw/white/bolt.png"}
             }
           }
         }"#;

@@ -114,7 +114,9 @@ function stwBoard(text) {
         el('span', { class: 'stw-mini-name' }, mission.name),
         el('span', { class: 'stw-mini-location' }, `${mission.zone} · ${mission.biome}`)),
       el('div', { class: 'stw-mini-stats' },
-        el('span', {}, `${text.stwPowerLevel || 'PL'} ${mission.powerLevel}`),
+        el('span', {},
+          icons.powerLevel ? el('img', { src: icons.powerLevel, alt: '' }) : null,
+          mission.powerLevel),
         el('span', {},
           icons.vbucks ? el('img', { src: icons.vbucks, alt: '' }) : null,
           mission.vbucks)));
