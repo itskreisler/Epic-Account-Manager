@@ -18,6 +18,19 @@ window.LOCALES.pl = {
   "toolbar": {
     "search": "Szukaj kont"
   },
+  "stw": {
+    "open": "Misje Ratuj Świat",
+    "header": "Ratuj Świat",
+    "total": "Dzisiejsze V-dolce",
+    "refresh": "Odśwież misje",
+    "refreshing": "Odświeżanie misji…",
+    "loading": "Wczytywanie dzisiejszych misji…",
+    "none": "Dziś brak misji z V-dolcami",
+    "loadFailed": "Nie udało się wczytać dzisiejszych misji. Spróbuj ponownie.",
+    "stale": "Nie udało się odświeżyć. Wyświetlam zapisane misje.",
+    "powerLevel": "Poziom mocy",
+    "missionReward": "V-dolce z misji"
+  },
   "session": {
     "checking": "Sprawdzanie Launchera…",
     "active": "Zalogowano jako {name}",
@@ -170,6 +183,10 @@ window.LOCALES.pl = {
     "image_invalid": "Nieprawidłowy obraz.",
     "image_too_large": "Obraz jest za duży (maks. 15 MB).",
     "image_type_unsupported": "Nieobsługiwany typ obrazu.",
+    "stw_fetch_failed": "Nie udało się odświeżyć misji Ratuj Świat: {detail}",
+    "stw_response_too_large": "Odpowiedź Ratuj Świat przekroczyła limit rozmiaru.",
+    "stw_invalid_response": "Usługa Ratuj Świat zwróciła nieprawidłowe dane.",
+    "stw_locale_invalid": "Wybrany język misji Ratuj Świat nie jest obsługiwany.",
     "color_invalid": "Nieprawidłowy kolor.",
     "session_too_large": "Folder sesji Epic jest za duży, aby zrobić jego migawkę.",
     "dpapi_encrypt_failed": "Szyfrowanie Windows DPAPI nie powiodło się.",

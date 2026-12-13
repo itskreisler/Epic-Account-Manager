@@ -40,6 +40,7 @@ const ICONS = {
   chevron: SVG('<path d="m6 9 6 6 6-6"/>'),
   image: SVG('<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>'),
   folder: SVG('<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>'),
+  missions: SVG('<path d="M4 5h16M4 12h16M4 19h16"/><circle cx="7" cy="5" r="1"/><circle cx="17" cy="12" r="1"/><circle cx="10" cy="19" r="1"/>'),
 };
 function icon(name) {
   const s = document.createElement('span');
@@ -71,6 +72,10 @@ let statusSeq = 0;
 let view = 'home'; // 'home' | 'settings'
 let openDialogCtl = null;
 let introPending = true; // the tiles rise in once, on the first render with accounts
+let missionsOpen = false;
+let missionsLoading = false;
+let missionsError = '';
+let missionsRefreshTimer = null;
 
 const HUES = [8, 32, 48, 140, 175, 210, 262, 320];
 
@@ -294,6 +299,9 @@ const SEARCH_MIN = 6; // search only appears once the list is long enough to nee
 function syncSearch() { $('#searchWrap').classList.toggle('filled', !!query); }
 
 function renderStatic() {
+  $('#btnMissions').replaceChildren(icon('missions'));
+  $('#btnMissions').title = t('stw.open');
+  $('#btnMissions').setAttribute('aria-label', t('stw.open'));
   $('#btnSettings').replaceChildren(icon('gear'));
   $('#btnSettings').title = t('bar.settings');
   $('#btnSettings').setAttribute('aria-label', t('bar.settings'));
@@ -432,9 +440,92 @@ function renderEmpty() {
 
 function renderAll() {
   renderStatic();
+  renderMissions();
   renderSession();
   renderGrid();
   renderEmpty();
+}
+
+function renderMissions() {
+  const panel = $('#stwPanel');
+  const button = $('#btnMissions');
+  const missions = state.settings.stwMissions;
+  const assets = missions?.assets || {};
+  const iconUrl = (key) => assets.icons?.[key] || '';
+  panel.hidden = !missionsOpen;
+  button.setAttribute('aria-expanded', String(missionsOpen));
+  button.classList.toggle('active', missionsOpen);
+  const refresh = h('button', {
+    type: 'button',
+    class: `icon-btn stw-refresh${missionsLoading ? ' spinning' : ''}`,
+    title: t(missionsLoading ? 'stw.refreshing' : 'stw.refresh'),
+    'aria-label': t(missionsLoading ? 'stw.refreshing' : 'stw.refresh'),
+    disabled: missionsLoading,
+    onclick: scheduleStwRefresh,
+  }, icon('refresh'));
+  const title = h('div', { class: 'stw-panel-title' },
+    h('div', {}, h('span', { class: 'stw-kicker' }, t('stw.header')),
+      h('h2', {}, t('stw.total'))),
+    refresh);
+  const total = h('div', { class: 'stw-total' },
+    iconUrl('vbucks') ? h('img', { src: iconUrl('vbucks'), alt: '', class: 'stw-vbucks-icon' }) : null,
+    h('strong', {}, new Intl.NumberFormat(I18N.locale).format(missions?.totalVbucks || 0)));
+  const content = [];
+
+  if (missions?.missions?.length) {
+    const powerIcon = iconUrl('powerLevel');
+    const missionAssets = assets.missions || {};
+    for (const mission of [...missions.missions].sort((a, b) => a.powerLevel - b.powerLevel)) {
+      const art = missionAssets[mission.assetId];
+      content.push(h('article', { class: 'stw-mission' },
+        art ? h('img', { class: 'stw-mission-art', src: art, alt: '', loading: 'lazy', decoding: 'async' }) : null,
+        h('div', { class: 'stw-mission-copy' },
+          h('h3', {}, mission.name),
+          h('p', { class: 'stw-location' }, `${mission.zone} · ${mission.biome}`)),
+        h('div', { class: 'stw-mission-stats' },
+          h('span', { title: t('stw.powerLevel'), 'aria-label': `${t('stw.powerLevel')}: ${mission.powerLevel}` },
+            powerIcon ? h('img', { src: powerIcon, alt: '', class: 'stw-stat-icon' }) : null,
+            mission.powerLevel),
+          h('span', { title: t('stw.missionReward'), 'aria-label': `${t('stw.missionReward')}: ${mission.vbucks}` },
+            iconUrl('vbucks') ? h('img', { src: iconUrl('vbucks'), alt: '', class: 'stw-stat-icon' }) : null,
+            mission.vbucks))));
+    }
+  } else if (missionsLoading) {
+    content.push(h('p', { class: 'stw-empty pulse' }, t('stw.loading')));
+  } else if (missionsError) {
+    content.push(h('p', { class: 'stw-empty' }, missions ? t('stw.stale') : t('stw.loadFailed')));
+  } else if (missions) {
+    content.push(h('p', { class: 'stw-empty' }, t('stw.none')));
+  } else {
+    content.push(h('p', { class: 'stw-empty pulse' }, t('stw.loading')));
+  }
+
+  panel.replaceChildren(title, total, h('div', { class: 'stw-missions-list' }, content));
+}
+
+function scheduleStwRefresh() {
+  if (missionsLoading) return;
+  clearTimeout(missionsRefreshTimer);
+  missionsRefreshTimer = setTimeout(() => {
+    missionsRefreshTimer = null;
+    refreshStw();
+  }, 450);
+}
+
+async function refreshStw(silent = false) {
+  if (missionsLoading || !window.api?.refreshStw) return;
+  missionsLoading = true;
+  missionsError = '';
+  renderMissions();
+  const result = await rpc(window.api.refreshStw(I18N.locale));
+  missionsLoading = false;
+  if (result.ok) {
+    applyState(result.data);
+  } else {
+    missionsError = errorText(result.error);
+    renderMissions();
+    if (!silent) toast(missionsError, 'err');
+  }
 }
 
 /* ----------------------------------------------------------------- status */
@@ -639,6 +730,7 @@ function setLocale(code) {
   prefs.locale = I18N.setLocale(code);
   prefs.save();
   renderAll();
+  if (window.api && state.settings.stwMissions) refreshStw(true);
   if (view === 'settings') {
     renderSettings();
     $('#viewSettings select[data-language]')?.focus();
@@ -737,6 +829,13 @@ function moveFocus(key) {
 
 document.addEventListener('keydown', (e) => {
   if (busy || openDialogCtl || e.defaultPrevented) return;
+  if (e.key === 'Escape' && missionsOpen && view === 'home') {
+    e.preventDefault();
+    missionsOpen = false;
+    renderMissions();
+    $('#btnMissions').focus();
+    return;
+  }
   if (view === 'settings') {
     if (e.key === 'Escape' || (e.ctrlKey && e.key === ',')) { e.preventDefault(); closeSettings(); }
     return;
@@ -753,17 +852,25 @@ document.addEventListener('keydown', (e) => {
 window.addEventListener('error', (e) => toast(t('app.fatal', { msg: e.message }), 'err'));
 window.addEventListener('unhandledrejection', (e) => { e.preventDefault(); toast(t('app.fatal', { msg: String(e.reason?.message || e.reason) }), 'err'); });
 document.addEventListener('contextmenu', (e) => { if (!e.target.closest('.tile')) e.preventDefault(); });
+window.addEventListener('eam:stw-state', (event) => {
+  if (event.detail?.settings) applyState(event.detail);
+});
 
 async function init() {
   I18N.setLocale(prefs.locale);
   renderStatic();
   if (!window.api) { $('#main').replaceChildren(h('p', { class: 'hint' }, t('app.apiMissing'))); return; }
   $('#btnSettings').addEventListener('click', openSettings);
+  $('#btnMissions').addEventListener('click', () => {
+    missionsOpen = !missionsOpen;
+    renderMissions();
+  });
   $('#search').addEventListener('input', (e) => { query = e.target.value; syncSearch(); renderGrid(); renderEmpty(); });
   renderSession();
 
   const data = await call(window.api.state());
   if (data) applyState(data);
+  refreshStw(true);
   refreshStatus();
   setInterval(refreshStatus, 5000);
   window.addEventListener('focus', refreshStatus);

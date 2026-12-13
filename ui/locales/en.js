@@ -18,6 +18,19 @@ window.LOCALES.en = {
   "toolbar": {
     "search": "Search accounts"
   },
+  "stw": {
+    "open": "Save the World missions",
+    "header": "Save the World",
+    "total": "V-Bucks today",
+    "refresh": "Refresh missions",
+    "refreshing": "Refreshing missions…",
+    "loading": "Loading today’s missions…",
+    "none": "No V-Bucks missions today",
+    "loadFailed": "Could not load today’s missions. Try refreshing.",
+    "stale": "Could not refresh. Showing the saved missions.",
+    "powerLevel": "Power level",
+    "missionReward": "Mission V-Bucks"
+  },
   "session": {
     "checking": "Checking the Launcher…",
     "active": "Signed in as {name}",
@@ -170,6 +183,10 @@ window.LOCALES.en = {
     "image_invalid": "Invalid image.",
     "image_too_large": "Image is too large (max 15 MB).",
     "image_type_unsupported": "Unsupported image type.",
+    "stw_fetch_failed": "Could not refresh Save the World missions: {detail}",
+    "stw_response_too_large": "The Save the World response exceeded its size limit.",
+    "stw_invalid_response": "The Save the World service returned invalid data.",
+    "stw_locale_invalid": "The selected Save the World language is not supported.",
     "color_invalid": "Invalid color.",
     "session_too_large": "Epic session folder is too large to snapshot.",
     "dpapi_encrypt_failed": "Windows DPAPI encryption failed.",

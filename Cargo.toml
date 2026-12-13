@@ -32,12 +32,14 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Threading",
   "Win32_UI_WindowsAndMessaging",
 ] }
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
 
 [target.'cfg(windows)'.dependencies]
 wry = "0.58"
 tao = "0.38"
 rfd = "0.17"
 raw-window-handle = "0.6"
+tray-icon = { version = "0.28.0", default-features = false }
 
 [dev-dependencies]
 tempfile = "3"

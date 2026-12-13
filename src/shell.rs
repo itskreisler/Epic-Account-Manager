@@ -5,12 +5,14 @@
 //! forwards each call to [`eam::app::App`] over wry's IPC channel.
 
 use eam::app::App;
+use eam::model::StwMission;
 use eam::win_ffi;
 use eam::winplat::WinPlatform;
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle,
 };
-use serde_json::Value;
+use serde::Deserialize;
+use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::num::NonZeroIsize;
 use std::path::PathBuf;
@@ -21,6 +23,8 @@ use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::platform::windows::{IconExtWindows, WindowExtWindows};
 use tao::window::{Icon, WindowBuilder};
+use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::{Icon as TrayIconImage, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use wry::http::{header::CONTENT_TYPE, Request, Response};
 use wry::{NewWindowResponse, PageLoadEvent, WebContext, WebViewBuilder, WebViewBuilderExtWindows};
 
@@ -64,6 +68,7 @@ const BRIDGE_JS: &str = r#"
     rename: (oldName, newName) => call('rename', { oldName, newName }),
     remove: (name) => call('remove', { name }),
     settings: (patch) => call('settings', patch),
+    refreshStw: (lang) => call('refreshStw', { lang }),
     browse: (opts) => call('browse', opts || {}),
     launch: () => call('launch'),
     pickImage: (opts) => call('pickImage', opts || {}),
@@ -77,6 +82,106 @@ const BRIDGE_JS: &str = r#"
 enum UserEvent {
     Reply { id: u64, json: String },
     Show,
+    TrayMenu(MenuEvent),
+    TrayClick(TrayIconEvent),
+    TrayState { state: Value, sync_ui: bool },
+    TrayRefreshFailed,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TrayMissions {
+    total_vbucks: u32,
+    missions: Vec<StwMission>,
+    locale: String,
+}
+
+fn tray_missions_from_state(state: &Value) -> Option<TrayMissions> {
+    serde_json::from_value(state.get("settings")?.get("stwMissions")?.clone()).ok()
+}
+
+fn menu_text(text: &str) -> String {
+    let mut result = String::new();
+    for character in text.chars().filter(|character| !character.is_control())    .take(180) {
+        if character == '&' {
+            result.push_str("&&");
+        } else {
+            result.push(character);
+        }
+    }
+    result
+}
+
+fn tray_text(locale: &str, english: &'static str, spanish: &'static str, polish: &'static str) -> &'static str {
+    match locale {
+        "es" => spanish,
+        "pl" => polish,
+        _ => english,
+    }
+}
+
+fn tray_menu(missions: Option<&TrayMissions>, refresh_failed: bool) -> Result<Menu, String> {
+    let locale = missions.map(|data| data.locale.as_str()).unwrap_or("en");
+    let summary = missions.map_or_else(
+        || tray_text(locale, "Save the World missions", "Misiones de Salvar el Mundo", "Misje Ratuj Świat").to_string(),
+        |data| match locale {
+            "es" => format!("Salvar el Mundo · {} pavos", data.total_vbucks),
+            "pl" => format!("Ratuj Świat · {} V-dolców", data.total_vbucks),
+            _ => format!("Save the World · {} V-Bucks", data.total_vbucks),
+        },
+    );
+    let header = MenuItem::new(summary, false, None);
+    let refresh = MenuItem::with_id(
+        "refresh-stw",
+        tray_text(locale, "Refresh missions", "Actualizar misiones", "Odśwież misje"),
+        true,
+        None,
+    );
+    let open = MenuItem::with_id("show-window", tray_text(locale, "Open", "Abrir", "Otwórz"), true, None);
+    let exit = MenuItem::with_id("exit-app", tray_text(locale, "Exit", "Salir", "Zamknij"), true, None);
+    let separator = PredefinedMenuItem::separator();
+    let menu = Menu::new();
+    menu.append(&header).map_err(|error| error.to_string())?;
+    if refresh_failed {
+        let failed = MenuItem::new(
+            tray_text(locale, "Mission refresh failed", "No se pudieron actualizar las misiones", "Nie udało się odświeżyć misji"),
+            false,
+            None,
+        );
+        menu.append(&failed).map_err(|error| error.to_string())?;
+    }
+    if let Some(data) = missions {
+        if data.missions.is_empty() {
+            let empty = MenuItem::new(
+                tray_text(locale, "No V-Bucks missions today", "Hoy no hay misiones con pavos", "Dziś brak misji z V-dolcami"),
+                false,
+                None,
+            );
+            menu.append(&empty).map_err(|error| error.to_string())?;
+        } else {
+            for mission in &data.missions {
+                let label = format!(
+                    "PL {} · {} V-Bucks · {} ({} · {})",
+                    mission.power_level, mission.vbucks, mission.name, mission.zone, mission.biome
+                );
+                let item = MenuItem::new(menu_text(&label), false, None);
+                menu.append(&item).map_err(|error| error.to_string())?;
+            }
+        }
+    } else {
+        let empty = MenuItem::new(
+            tray_text(locale, "Missions not loaded", "Misiones sin cargar", "Misje nie są wczytane"),
+            false,
+            None,
+        );
+        menu.append(&empty).map_err(|error| error.to_string())?;
+    }
+    menu.append(&separator).map_err(|error| error.to_string())?;
+    menu.append(&refresh).map_err(|error| error.to_string())?;
+    menu.append(&open).map_err(|error| error.to_string())?;
+    menu.append(&PredefinedMenuItem::separator()).map_err(|error| error.to_string())?;
+    menu.append(&exit).map_err(|error| error.to_string())?;
+    Ok(menu)
 }
 
 /// Lets native dialogs be modal to the main window while running on a worker thread.
@@ -159,6 +264,9 @@ fn handle_ipc(req: Request<String>, app: &Arc<App>, proxy: &EventLoopProxy<UserE
             }
             _ => app.call(&cmd, &arg),
         };
+        if cmd == "refreshStw" && reply.get("ok").and_then(Value::as_bool) == Some(true) {
+            let _ = proxy.send_event(UserEvent::TrayState { state: reply["data"].clone(), sync_ui: false });
+        }
         let _ = proxy.send_event(UserEvent::Reply { id, json: reply.to_string() });
     });
 }
@@ -195,6 +303,26 @@ fn try_run() -> Result<(), String> {
         .build(&event_loop)
         .map_err(|e| format!("Could not create the window: {e}"))?;
     let hwnd = window.hwnd();
+    let initial_reply = app.call("state", &json!({}));
+    let mut tray_missions = tray_missions_from_state(&initial_reply["data"]);
+    let tray_icon = TrayIconBuilder::new()
+        .with_icon(
+            TrayIconImage::from_resource(1, Some((32, 32)))
+                .map_err(|e| format!("Could not load the tray icon: {e}"))?,
+        )
+        .with_tooltip("Epic Account Manager")
+        .with_menu(Box::new(tray_menu(tray_missions.as_ref(), false)?))
+        .build()
+        .map_err(|e| format!("Could not create the system tray icon: {e}"))?;
+
+    let menu_proxy = proxy.clone();
+    MenuEvent::set_event_handler(Some(Arc::new(move |event| {
+        let _ = menu_proxy.send_event(UserEvent::TrayMenu(event));
+    })));
+    let tray_proxy = proxy.clone();
+    TrayIconEvent::set_event_handler(Some(move |event| {
+        let _ = tray_proxy.send_event(UserEvent::TrayClick(event));
+    }));
 
     // Keep WebView2's cache out of the folder next to the exe (portable-friendly).
     let webview_dir = std::env::var_os("LOCALAPPDATA")
@@ -244,6 +372,7 @@ fn try_run() -> Result<(), String> {
 
     event_loop.run(move |event, _target, control_flow| {
         let _keep_alive = &context;
+        let _keep_tray_alive = &tray_icon;
         *control_flow = ControlFlow::Wait;
         match event {
             Event::UserEvent(UserEvent::Reply { id, json }) => {
@@ -252,10 +381,59 @@ fn try_run() -> Result<(), String> {
             Event::UserEvent(UserEvent::Show) => {
                 if !window.is_visible() {
                     window.set_visible(true);
-                    window.set_focus();
+                }
+                window.set_focus();
+            }
+            Event::UserEvent(UserEvent::TrayMenu(event)) => {
+                if event.id == "refresh-stw" {
+                    let locale = tray_missions.as_ref().map(|data| data.locale.clone()).unwrap_or_else(|| "en".into());
+                    let app = Arc::clone(&app);
+                    let refresh_proxy = proxy.clone();
+                    std::thread::spawn(move || {
+                        let reply = app.call("refreshStw", &json!({ "lang": locale }));
+                        if reply.get("ok").and_then(Value::as_bool) == Some(true) {
+                            let _ = refresh_proxy.send_event(UserEvent::TrayState { state: reply["data"].clone(), sync_ui: true });
+                        } else {
+                            let _ = refresh_proxy.send_event(UserEvent::TrayRefreshFailed);
+                        }
+                    });
+                } else if event.id == "show-window" {
+                    let _ = proxy.send_event(UserEvent::Show);
+                } else if event.id == "exit-app" {
+                    *control_flow = ControlFlow::Exit;
                 }
             }
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *control_flow = ControlFlow::Exit,
+            Event::UserEvent(UserEvent::TrayClick(TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            }))
+            | Event::UserEvent(UserEvent::TrayClick(TrayIconEvent::DoubleClick { .. })) => {
+                let _ = proxy.send_event(UserEvent::Show);
+            }
+            Event::UserEvent(UserEvent::TrayState { state, sync_ui }) => {
+                tray_missions = tray_missions_from_state(&state);
+                match tray_menu(tray_missions.as_ref(), false) {
+                    Ok(menu) => tray_icon.set_menu(Some(Box::new(menu))),
+                    Err(error) => eprintln!("Could not update the tray menu: {error}"),
+                }
+                if sync_ui {
+                    let script = format!(
+                        "window.dispatchEvent(new CustomEvent('eam:stw-state', {{ detail: {} }}))",
+                        state
+                    );
+                    if let Err(error) = webview.evaluate_script(&script) {
+                        eprintln!("Could not update Save the World missions in the app: {error}");
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::TrayRefreshFailed) => {
+                match tray_menu(tray_missions.as_ref(), true) {
+                    Ok(menu) => tray_icon.set_menu(Some(Box::new(menu))),
+                    Err(error) => eprintln!("Could not update the tray menu: {error}"),
+                }
+            }
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => window.set_visible(false),
             _ => {}
         }
     })

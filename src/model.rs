@@ -38,12 +38,42 @@ pub struct Settings {
     pub epic_path: String,
     #[serde(default)]
     pub active_profile: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stw_missions: Option<StwMissions>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { launch_after_switch: true, epic_path: String::new(), active_profile: None }
+        Settings { launch_after_switch: true, epic_path: String::new(), active_profile: None, stw_missions: None }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StwMission {
+    pub power_level: u32,
+    pub vbucks: u32,
+    pub zone: String,
+    pub biome: String,
+    pub name: String,
+    pub asset_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedStwAsset {
+    pub source_url: String,
+    pub data_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StwMissions {
+    pub total_vbucks: u32,
+    pub missions: Vec<StwMission>,
+    pub assets: BTreeMap<String, CachedStwAsset>,
+    pub updated_at: String,
+    pub locale: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

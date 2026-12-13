@@ -11,7 +11,7 @@
     { name: 'Luke – Fortnite', username: 'd4e5f60718293a4b5c6d7e8f90a1b2c3', saved: ago(60 * 24 * 90), lastUsed: ago(60 * 24 * 6), avatar: null, legacy: false, pinned: false, hue: 175 },
   ];
   if (q.has('many')) ['Kate', 'Ben', 'Olivia – Rocket League', 'Mike'].forEach((n, i) => profiles.push({ name: n, username: `e${i}e5f60718293a4b5c6d7e8f90a1b2c3d4`, saved: ago(60 * 24 * (i + 5)), lastUsed: ago(60 * 24 * (i + 8)), avatar: null, legacy: false, pinned: false, hue: null }));
-  let settings = { launchAfterSwitch: true, epicPath: '', resolvedEpicPath: 'C:\\Program Files (x86)\\Epic Games\\Launcher\\Portal\\Binaries\\Win32\\EpicGamesLauncher.exe' };
+  let settings = { launchAfterSwitch: true, epicPath: '', resolvedEpicPath: 'C:\\Program Files (x86)\\Epic Games\\Launcher\\Portal\\Binaries\\Win32\\EpicGamesLauncher.exe', stwMissions: null };
   if (q.has('nolauncher')) settings.resolvedEpicPath = '';
   let active = q.has('empty') || q.has('signedout') || q.has('unsaved') ? null : 'Main account';
   let running = true;
@@ -28,6 +28,33 @@
   };
   window.api = {
     state: () => ok(snap()),
+    refreshStw: (lang) => new Promise((resolve) => setTimeout(() => {
+      settings.stwMissions = {
+        totalVbucks: 50,
+        missions: [
+          {
+            powerLevel: 40,
+            vbucks: 20,
+            zone: lang === 'es' ? 'Valle Latoso' : 'Canny Valley',
+            biome: lang === 'es' ? 'Desierto' : 'Desert',
+            name: lang === 'es' ? 'Cabalgata del rayo' : 'Ride the Lightning',
+            assetId: 'ride-the-lightning',
+          },
+          {
+            powerLevel: 9,
+            vbucks: 30,
+            zone: lang === 'es' ? 'Bosque Pedregoso' : 'Stonewood',
+            biome: lang === 'es' ? 'Los Suburbios' : 'Suburbs',
+            name: lang === 'es' ? 'Lucha contra una tormenta de categoría 1' : 'Fight the Storm',
+            assetId: 'fight-the-storm',
+          },
+        ],
+        assets: { missions: {}, icons: {} },
+        updatedAt: new Date().toISOString(),
+        locale: lang,
+      };
+      resolve({ ok: true, data: snap() });
+    }, 350)),
     status: () => { const username = q.has('signedout') ? null : q.has('unsaved') ? 'ffffffffffff00000000' : (find(active)?.username ?? null); return ok({ username, displayName: username ? (q.has('unsaved') ? 'shdwlol' : active) : null, activeProfile: active, epicRunning: running }); },
     save: (name, game) => {
       const asked = askGame(game);

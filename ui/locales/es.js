@@ -18,6 +18,19 @@ window.LOCALES.es = {
   "toolbar": {
     "search": "Buscar cuentas"
   },
+  "stw": {
+    "open": "Misiones de Salvar el Mundo",
+    "header": "Salvar el Mundo",
+    "total": "Pavos de hoy",
+    "refresh": "Actualizar misiones",
+    "refreshing": "Actualizando misiones…",
+    "loading": "Cargando las misiones de hoy…",
+    "none": "Hoy no hay misiones con pavos",
+    "loadFailed": "No se pudieron cargar las misiones de hoy. Inténtalo de nuevo.",
+    "stale": "No se pudo actualizar. Se muestran las misiones guardadas.",
+    "powerLevel": "Nivel de poder",
+    "missionReward": "Pavos de la misión"
+  },
   "session": {
     "checking": "Comprobando el Launcher…",
     "active": "Sesión iniciada como {name}",
@@ -170,6 +183,10 @@ window.LOCALES.es = {
     "image_invalid": "Imagen no válida.",
     "image_too_large": "La imagen es demasiado grande (máx. 15 MB).",
     "image_type_unsupported": "Tipo de imagen no compatible.",
+    "stw_fetch_failed": "No se pudieron actualizar las misiones de Salvar el Mundo: {detail}",
+    "stw_response_too_large": "La respuesta de Salvar el Mundo supera el límite permitido.",
+    "stw_invalid_response": "El servicio de Salvar el Mundo devolvió datos no válidos.",
+    "stw_locale_invalid": "El idioma seleccionado para Salvar el Mundo no es compatible.",
     "color_invalid": "Color no válido.",
     "session_too_large": "La carpeta de sesión de Epic es demasiado grande para guardarla.",
     "dpapi_encrypt_failed": "Error al cifrar con DPAPI de Windows.",

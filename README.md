@@ -27,6 +27,7 @@
 - **One click** to switch between any number of saved accounts
 - **No passwords to type**: sessions are saved with Windows DPAPI
 - **Profile picker UI** with colours, pictures, pinning and search
+- **Save the World mission board** with today’s V-Bucks total, sorted missions, cached artwork, and a tray-menu summary
 - **Native Windows installer**: Start Menu and optional desktop shortcuts, clean uninstall, no Node.js or Electron
 - **Safe**: the previous session is backed up before every switch
 - **Games stay open**: only the Launcher is closed. If a game started from it is running, you choose whether it stays open or is closed too
@@ -73,7 +74,7 @@ Data lives in `%LOCALAPPDATA%\EpicAccountManager`: `accounts.json`, the last 3 s
 
 - Profiles are encrypted with **Windows DPAPI**: they can't be read on another PC or by another Windows user.
 - Anyone using your unlocked Windows account can switch to a saved profile, so use the app on a PC you trust.
-- The application itself makes no network requests and has no telemetry. The installer contacts Microsoft only if the WebView2 Runtime is missing. The UI runs under a strict Content-Security-Policy.
+- The app fetches Save the World mission data and artwork from STW Daily when it refreshes the mission board; artwork is cached as Base64 in `accounts.json`. It has no telemetry. The installer contacts Microsoft only if the WebView2 Runtime is missing. The UI runs under a strict Content-Security-Policy.
 
 ## Troubleshooting
 
