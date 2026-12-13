@@ -143,6 +143,22 @@ fn sort_missions(missions: &mut [StwMission]) {
     missions.sort_by_key(|mission| mission.power_level);
 }
 
+fn collect_missions(missions: Vec<ApiMission>) -> Vec<StwMission> {
+    let mut missions: Vec<StwMission> = missions
+        .into_iter()
+        .map(|mission| StwMission {
+            power_level: mission.power_level,
+            vbucks: mission.vbucks,
+            zone: mission.zone,
+            biome: mission.biome,
+            name: mission.name,
+            asset_id: mission.asset_id,
+        })
+        .collect();
+    sort_missions(&mut missions);
+    missions
+}
+
 pub fn fetch_missions(locale: &str, previous: Option<&StwMissions>) -> Result<StwMissions> {
     let api_locale = match locale {
         "en" => "en",
@@ -174,19 +190,7 @@ pub fn fetch_missions(locale: &str, previous: Option<&StwMissions>) -> Result<St
         ));
     }
 
-    let mut missions: Vec<StwMission> = payload
-        .missions
-        .into_iter()
-        .map(|mission| StwMission {
-            power_level: mission.power_level,
-            vbucks: mission.vbucks,
-            zone: mission.zone,
-            biome: mission.biome,
-            name: mission.name,
-            asset_id: mission.asset_id,
-        })
-        .collect();
-    sort_missions(&mut missions);
+    let missions = collect_missions(payload.missions);
 
     let mut required_assets = BTreeMap::new();
     required_assets.insert("icons.vbucks".to_string(), payload.assets.icons.vbucks.white);
@@ -253,25 +257,44 @@ mod tests {
           }
         }"#;
         let response: ApiResponse = serde_json::from_slice(payload).unwrap();
-        let mut missions: Vec<_> = response
-            .missions
-            .into_iter()
-            .map(|mission| StwMission {
-                power_level: mission.power_level,
-                vbucks: mission.vbucks,
-                zone: mission.zone,
-                biome: mission.biome,
-                name: mission.name,
-                asset_id: mission.asset_id,
-            })
-            .collect();
-        sort_missions(&mut missions);
+        let missions = collect_missions(response.missions);
         assert_eq!(
             missions
                 .iter()
                 .map(|mission| mission.power_level)
                 .collect::<Vec<_>>(),
             [9, 40]
+        );
+    }
+
+    #[test]
+    fn a_day_without_missions_is_a_valid_answer() {
+        // What the service answers when no daily mission carries V-Bucks: `assets.icons` is always
+        // sent, `assets.missions` is empty, and the unknown `reason` field documents why.
+        let payload = br#"{
+          "totalVbucks": 0,
+          "missions": [],
+          "assets": {
+            "missions": {},
+            "icons": {
+              "vbucks": {"white": "https://stw-daily.vercel.app/stw/white/V_Bucks.png"},
+              "powerLevel": {"white": "https://stw-daily.vercel.app/stw/white/bolt.png"}
+            }
+          },
+          "reason": "error"
+        }"#;
+        let response: ApiResponse = serde_json::from_slice(payload).unwrap();
+        assert_eq!(response.total_vbucks, 0);
+        assert!(collect_missions(response.missions).is_empty());
+        assert!(response.assets.missions.is_empty());
+        assert!(response.assets.icons.vbucks.white.starts_with(ASSET_HOST_PREFIX));
+        assert!(
+            response
+                .assets
+                .icons
+                .power_level
+                .white
+                .starts_with(ASSET_HOST_PREFIX)
         );
     }
 

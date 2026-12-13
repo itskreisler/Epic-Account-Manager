@@ -1,6 +1,7 @@
 /* Fake `window.api` so the UI can be developed in a normal browser (no Rust, no Windows).
    Options via URL: ?nogames  ?empty  ?signedout  ?unsaved  ?many ?nolauncher ?game  (the "Smurf" profile plays an old password-protected one;
-   ?game pretends a game started by the Launcher is running, so switching and saving ask what to do with it) */
+   ?game pretends a game started by the Launcher is running, so switching and saving ask what to do with it);
+   ?stw-empty is a day with no Save the World missions, ?stw-fail makes the mission refresh fail */
 (() => {
   const q = new URLSearchParams(location.search);
   const ago = (min) => { const d = new Date(Date.now() - min * 60000); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
@@ -20,6 +21,48 @@
     { id: 'ns:rl:RocketLeague', name: 'Rocket League' },
     { id: 'ns:ff:Fall Guys', name: 'Fall Guys' },
   ];
+  /* Save the World. The real v7 endpoint always sends both icon images and, for the missions it lists,
+     their artwork; a day with no missions still carries the icons (and `reason: "error"` when scraping
+     failed). The mock inlines SVG data URLs so the preview works under `img-src 'self' data:`. */
+  const svg = (inner) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${inner}</svg>`)}`;
+  const stwIcons = {
+    vbucks: svg('<circle cx="32" cy="32" r="25" fill="#1f6feb" stroke="#8ec2ff" stroke-width="3"/><path d="M23 21l9 22 9-22h-7l-2 6-2-6z" fill="#fff"/>'),
+    powerLevel: svg('<path d="M37 4L14 37h13l-4 23 23-33H33z" fill="#f0c66f"/>'),
+  };
+  const stwArt = {
+    'ride-the-lightning': svg('<rect width="64" height="64" fill="#241b3f"/><circle cx="32" cy="30" r="13" fill="#b98cff"/><path d="M33 40l-9 18h7v6l11-16h-7l5-8z" fill="#ffd166"/>'),
+    'fight-the-storm': svg('<rect width="64" height="64" fill="#12263f"/><path d="M16 48l16-30 16 30z" fill="#5aa9ff"/><circle cx="32" cy="14" r="6" fill="#ffd166"/>'),
+  };
+  const stwBoard = (lang) => q.has('stw-empty') ? {
+    totalVbucks: 0,
+    missions: [],
+    assets: { missions: {}, icons: stwIcons },
+    updatedAt: new Date().toISOString(),
+    locale: lang,
+  } : {
+    totalVbucks: 50,
+    missions: [
+      {
+        powerLevel: 40,
+        vbucks: 20,
+        zone: lang === 'es' ? 'Valle Latoso' : 'Canny Valley',
+        biome: lang === 'es' ? 'Desierto' : 'Desert',
+        name: lang === 'es' ? 'Cabalgata del rayo' : 'Ride the Lightning',
+        assetId: 'ride-the-lightning',
+      },
+      {
+        powerLevel: 9,
+        vbucks: 30,
+        zone: lang === 'es' ? 'Bosque Pedregoso' : 'Stonewood',
+        biome: lang === 'es' ? 'Los Suburbios' : 'Suburbs',
+        name: lang === 'es' ? 'Lucha contra una tormenta de categoría 1' : 'Fight the Storm',
+        assetId: 'fight-the-storm',
+      },
+    ],
+    assets: { missions: stwArt, icons: stwIcons },
+    updatedAt: new Date().toISOString(),
+    locale: lang,
+  };
   const snap = () => ({ version: '2.1.0-dev', profiles: structuredClone(profiles), settings: { ...settings } });
   const ok = (data) => new Promise((r) => setTimeout(() => r({ ok: true, data }), 150));
   const fail = (error) => new Promise((r) => setTimeout(() => r({ ok: false, error }), 150));
@@ -34,30 +77,11 @@
   window.api = {
     state: () => ok(snap()),
     refreshStw: (lang) => new Promise((resolve) => setTimeout(() => {
-      settings.stwMissions = {
-        totalVbucks: 50,
-        missions: [
-          {
-            powerLevel: 40,
-            vbucks: 20,
-            zone: lang === 'es' ? 'Valle Latoso' : 'Canny Valley',
-            biome: lang === 'es' ? 'Desierto' : 'Desert',
-            name: lang === 'es' ? 'Cabalgata del rayo' : 'Ride the Lightning',
-            assetId: 'ride-the-lightning',
-          },
-          {
-            powerLevel: 9,
-            vbucks: 30,
-            zone: lang === 'es' ? 'Bosque Pedregoso' : 'Stonewood',
-            biome: lang === 'es' ? 'Los Suburbios' : 'Suburbs',
-            name: lang === 'es' ? 'Lucha contra una tormenta de categoría 1' : 'Fight the Storm',
-            assetId: 'fight-the-storm',
-          },
-        ],
-        assets: { missions: {}, icons: {} },
-        updatedAt: new Date().toISOString(),
-        locale: lang,
-      };
+      if (q.has('stw-fail')) {
+        resolve({ ok: false, error: { code: 'stw_fetch_failed', message: 'Could not refresh Save the World missions.', detail: 'The mock was asked to fail (?stw-fail).' } });
+        return;
+      }
+      settings.stwMissions = stwBoard(lang);
       resolve({ ok: true, data: snap() });
     }, 350)),
     status: () => { const username = q.has('signedout') ? null : q.has('unsaved') ? 'ffffffffffff00000000' : (find(active)?.username ?? null); return ok({ username, displayName: username ? (q.has('unsaved') ? 'shdwlol' : active) : null, activeProfile: active, epicRunning: running }); },
