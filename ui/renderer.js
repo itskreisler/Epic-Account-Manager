@@ -70,6 +70,8 @@ let query = '';
 let busy = false;
 let statusSeq = 0;
 let missionsOpen = false;
+let missionsShown = false; // what the panel reflects; missionsOpen is what the user asked for
+let missionsTurn = 0; // aborts a pending close when the board is reopened mid-animation
 let missionsLoading = false;
 let missionsError = '';
 let missionsRefreshTimer = null;
@@ -680,13 +682,38 @@ function renderAll() {
   renderLaunch();
 }
 
+/* The board opens and closes like the other overlays: it is shown at once, animated in, and hidden only
+   when the exit finishes, so a quick second click takes the animation over (see setBusy and showView). */
+function applyMissionsVisibility(panel) {
+  if (missionsOpen === missionsShown) return;
+  missionsShown = missionsOpen;
+  const turn = ++missionsTurn;
+  panel.getAnimations().forEach((animation) => animation.cancel());
+  panel.inert = !missionsOpen;
+  if (missionsOpen) {
+    panel.hidden = false;
+    Motion.play(panel, [
+      { opacity: 0, transform: 'translateY(-10px) scale(.96)' },
+      { opacity: 1, transform: 'none' },
+    ], { duration: 300, easing: Motion.ease.out, fill: 'backwards' });
+    return;
+  }
+  Motion.play(panel, [
+    { opacity: 1, transform: 'none' },
+    { opacity: 0, transform: 'translateY(-8px) scale(.97)' },
+  ], { duration: 180, easing: Motion.ease.inOut, fill: 'forwards' }).then(() => {
+    if (turn !== missionsTurn) return;
+    panel.hidden = true;
+    panel.getAnimations().forEach((animation) => animation.cancel());
+  });
+}
+
 function renderMissions() {
   const panel = $('#stwPanel');
   const button = $('#btnMissions');
   const missions = state.settings.stwMissions;
   const assets = missions?.assets || {};
   const iconUrl = (key) => assets.icons?.[key] || '';
-  panel.hidden = !missionsOpen;
   button.setAttribute('aria-expanded', String(missionsOpen));
   button.classList.toggle('active', missionsOpen);
   const refresh = h('button', {
@@ -737,6 +764,7 @@ function renderMissions() {
       refresh),
     total,
     h('div', { class: 'stw-missions-list' }, content));
+  applyMissionsVisibility(panel);
 }
 
 function scheduleStwRefresh() {
@@ -985,6 +1013,7 @@ function closeSettings() {
 
 function openSettings() {
   if (busy) return;
+  if (missionsOpen) { missionsOpen = false; renderMissions(); }
   if (openDialogCtl) openDialogCtl.close(null);
   renderSettings();
   showView('settings');
@@ -1210,6 +1239,12 @@ async function init() {
   $('#btnSettings').addEventListener('click', openSettings);
   $('#btnMissions').addEventListener('click', () => {
     missionsOpen = !missionsOpen;
+    renderMissions();
+  });
+  /* A popover, so a click anywhere else (the same rule the profile menus follow) puts it away. */
+  document.addEventListener('mousedown', (e) => {
+    if (!missionsOpen || e.target.closest('.stw-control')) return;
+    missionsOpen = false;
     renderMissions();
   });
   $('#search').addEventListener('input', (e) => { query = e.target.value; syncSearch(); renderGrid(); renderEmpty(); });
