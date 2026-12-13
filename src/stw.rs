@@ -1,11 +1,11 @@
 use crate::error::{Error, Result};
 use crate::model::{CachedStwAsset, StwMission, StwMissions};
-use base64::{engine::general_purpose::STANDARD, Engine};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::time::Duration;
-use ureq::{http::Response, Body, ResponseExt};
+use ureq::{Body, ResponseExt, http::Response};
 
 const API_URL: &str = "https://stw-daily.vercel.app/api/v7/online";
 const ASSET_HOST_PREFIX: &str = "https://stw-daily.vercel.app/";
@@ -152,7 +152,7 @@ pub fn fetch_missions(locale: &str, previous: Option<&StwMissions>) -> Result<St
             return Err(Error::app(
                 "stw_locale_invalid",
                 "Unsupported Save the World language.",
-            ))
+            ));
         }
     };
     let config = ureq::Agent::config_builder()
@@ -289,13 +289,16 @@ mod tests {
                 .map(|asset| asset.data_url.as_str()),
             Some(cached.data_url.as_str())
         );
-        assert!(reusable_cached_asset(
-            "https://stw-daily.vercel.app/stw/dark/new.png",
-            &previous,
-            "missions.fight"
-        )
-        .is_none());
-        previous.get_mut("missions.fight").unwrap().data_url = "https://example.com/image.png".to_string();
+        assert!(
+            reusable_cached_asset(
+                "https://stw-daily.vercel.app/stw/dark/new.png",
+                &previous,
+                "missions.fight"
+            )
+            .is_none()
+        );
+        previous.get_mut("missions.fight").unwrap().data_url =
+            "https://example.com/image.png".to_string();
         assert!(reusable_cached_asset(&cached.source_url, &previous, "missions.fight").is_none());
     }
 
