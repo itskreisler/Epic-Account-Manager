@@ -22,6 +22,7 @@ window.LOCALES.es = {
     "open": "Misiones de Salvar el Mundo",
     "header": "Salvar el Mundo",
     "total": "Pavos de hoy",
+    "resetIn": "Se renueva en {time}",
     "refresh": "Actualizar misiones",
     "refreshing": "Actualizando misiones…",
     "loading": "Cargando las misiones de hoy…",

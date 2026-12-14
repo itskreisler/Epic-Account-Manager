@@ -22,6 +22,7 @@ window.LOCALES.en = {
     "open": "Save the World missions",
     "header": "Save the World",
     "total": "V-Bucks today",
+    "resetIn": "Resets in {time}",
     "refresh": "Refresh missions",
     "refreshing": "Refreshing missions…",
     "loading": "Loading today’s missions…",

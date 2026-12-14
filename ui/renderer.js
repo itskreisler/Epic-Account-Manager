@@ -40,7 +40,7 @@ const ICONS = {
   chevron: SVG('<path d="m6 9 6 6 6-6"/>'),
   image: SVG('<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>'),
   folder: SVG('<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>'),
-  missions: SVG('<path d="M4 5h16M4 12h16M4 19h16"/><circle cx="7" cy="5" r="1"/><circle cx="17" cy="12" r="1"/><circle cx="10" cy="19" r="1"/>'),
+  missions: SVG('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080"><path fill="currentColor" fill-rule="evenodd" d="M6.4 540a533.6 533.6 0 1 0 1067.2 0A533.6 533.6 0 1 0 6.4 540m268.1-201.4 139.9 402.8h251.2l139.9-402.8H464.8l65.8 295.8h18.8l65.8-295.8Z"/></svg>'),
 };
 function icon(name) {
   const s = document.createElement('span');
@@ -75,6 +75,7 @@ let missionsTurn = 0; // aborts a pending close when the board is reopened mid-a
 let missionsLoading = false;
 let missionsError = '';
 let missionsRefreshTimer = null;
+let missionsResetTimer = null;
 let view = 'home'; // 'home' | 'settings'
 let openDialogCtl = null;
 let introPending = true; // the tiles rise in once, on the first render with accounts
@@ -692,12 +693,14 @@ function applyMissionsVisibility(panel) {
   panel.inert = !missionsOpen;
   if (missionsOpen) {
     panel.hidden = false;
+    startStwReset();
     Motion.play(panel, [
       { opacity: 0, transform: 'translateY(-10px) scale(.96)' },
       { opacity: 1, transform: 'none' },
     ], { duration: 300, easing: Motion.ease.out, fill: 'backwards' });
     return;
   }
+  stopStwReset();
   Motion.play(panel, [
     { opacity: 1, transform: 'none' },
     { opacity: 0, transform: 'translateY(-8px) scale(.97)' },
@@ -708,6 +711,66 @@ function applyMissionsVisibility(panel) {
   });
 }
 
+/* The alerts turn over at 00:00 UTC: 19:00 in Colombia and 21:00 in Argentina are the same instant. */
+function nextStwReset(now = Date.now()) {
+  const date = new Date(now);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
+}
+
+function stwCountdown(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${pad(Math.floor(total / 3600))}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`;
+}
+
+function stwResetLabel() {
+  const reset = nextStwReset();
+  return {
+    text: t('stw.resetIn', { time: stwCountdown(reset - Date.now()) }),
+    title: new Date(reset).toLocaleString(I18N.locale, { dateStyle: 'medium', timeStyle: 'short' }),
+  };
+}
+
+/* Only runs while the board is open; renderMissions rebuilds the header, so look the span up by id. */
+function paintStwReset() {
+  const el = $('#stwReset');
+  if (!el) return;
+  const { text, title } = stwResetLabel();
+  el.textContent = text;
+  el.title = title;
+  el.setAttribute('aria-label', text);
+}
+
+function startStwReset() {
+  if (missionsResetTimer) return;
+  paintStwReset();
+  missionsResetTimer = setInterval(paintStwReset, 1000);
+}
+
+function stopStwReset() {
+  if (!missionsResetTimer) return;
+  clearInterval(missionsResetTimer);
+  missionsResetTimer = null;
+}
+
+/* The alerts turn over at 00:00 UTC, so the board asks for the new day once the countdown runs out.
+   The timer lives outside the panel: a closed board and the tray total still get today's missions. */
+let missionsResetTick = null;
+const missionsResetMargin = 5000; // let the upstream regenerate before asking
+
+function scheduleStwResetTick() {
+  clearTimeout(missionsResetTick);
+  missionsResetTick = setTimeout(runStwResetTick, Math.max(1000, nextStwReset() - Date.now() + missionsResetMargin));
+}
+
+async function runStwResetTick() {
+  missionsResetTick = null;
+  // A manual refresh is in flight; the reset must not be lost, so look again in a moment.
+  if (missionsLoading) { missionsResetTick = setTimeout(runStwResetTick, 5000); return; }
+  await refreshStw(true);
+  scheduleStwResetTick();
+}
+
 function renderMissions() {
   const panel = $('#stwPanel');
   const button = $('#btnMissions');
@@ -716,12 +779,15 @@ function renderMissions() {
   const iconUrl = (key) => assets.icons?.[key] || '';
   button.setAttribute('aria-expanded', String(missionsOpen));
   button.classList.toggle('active', missionsOpen);
+  // The panel is rebuilt on every refresh and language change; keep the reader where they were.
+  const hadFocus = missionsOpen && panel.contains(document.activeElement);
+  const scrollTop = panel.scrollTop;
   const refresh = h('button', {
     type: 'button',
     class: `icon-btn stw-refresh${missionsLoading ? ' spinning' : ''}`,
     title: t(missionsLoading ? 'stw.refreshing' : 'stw.refresh'),
     'aria-label': t(missionsLoading ? 'stw.refreshing' : 'stw.refresh'),
-    disabled: missionsLoading,
+    'aria-disabled': missionsLoading ? 'true' : null,
     onclick: scheduleStwRefresh,
   }, icon('refresh'));
   const total = h('div', { class: 'stw-total' },
@@ -757,13 +823,20 @@ function renderMissions() {
     content.push(h('p', { class: 'stw-empty pulse' }, t('stw.loading')));
   }
 
+  const reset = stwResetLabel();
+  const resetEl = h('span', {
+    id: 'stwReset', class: 'stw-reset', 'aria-live': 'off', title: reset.title, 'aria-label': reset.text,
+  }, reset.text);
+
   panel.replaceChildren(
     h('div', { class: 'stw-panel-title' },
       h('div', {}, h('span', { class: 'stw-kicker' }, t('stw.header')),
         h('h2', {}, t('stw.total'))),
-      refresh),
+      h('div', { class: 'stw-title-actions' }, resetEl, refresh)),
     total,
-    h('div', { class: 'stw-missions-list' }, content));
+    h('div', { class: 'stw-missions-list', 'aria-busy': missionsLoading ? 'true' : 'false' }, content));
+  panel.scrollTop = scrollTop;
+  if (hadFocus) panel.querySelector('.stw-refresh')?.focus({ preventScroll: true });
   applyMissionsVisibility(panel);
 }
 

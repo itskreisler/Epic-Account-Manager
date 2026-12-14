@@ -71,6 +71,10 @@ body:has(#viewSettings:not([hidden])) .ambient { opacity: 0; }
 .icon-btn.round:hover { background: rgba(255, 255, 255, .1); }
 .icon-btn:active { transform: scale(.9); transition-duration: .08s; }
 .icon-btn svg { transition: transform .5s var(--ease-out); }
+/* aria-disabled instead of disabled: the refresh button keeps focus while it waits for the API. */
+.icon-btn[aria-disabled="true"] { opacity: .45; cursor: default; }
+.icon-btn[aria-disabled="true"]:hover { background: none; color: var(--muted); }
+.icon-btn[aria-disabled="true"]:active { transform: none; }
 #btnSettings:hover svg { transform: rotate(75deg); }
 
 /* ---- top bar ---- */
@@ -104,6 +108,8 @@ body:has(#viewSettings:not([hidden])) .ambient { opacity: 0; }
   scrollbar-width: thin; scrollbar-color: var(--hover) transparent;
 }
 .stw-panel-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.stw-title-actions { display: flex; align-items: center; gap: 10px; }
+.stw-reset { color: #9299a2; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stw-panel-title h2 { margin-top: 3px; font-size: 19px; font-weight: 550; letter-spacing: -.025em; }
 .stw-kicker { color: #aeb8c4; font-size: 11px; font-weight: 650; letter-spacing: .1em; text-transform: uppercase; }
 .stw-refresh { flex: none; }

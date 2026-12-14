@@ -22,6 +22,7 @@ window.LOCALES.pl = {
     "open": "Misje Ratuj Świat",
     "header": "Ratuj Świat",
     "total": "Dzisiejsze V-dolce",
+    "resetIn": "Odświeżenie za {time}",
     "refresh": "Odśwież misje",
     "refreshing": "Odświeżanie misji…",
     "loading": "Wczytywanie dzisiejszych misji…",
