@@ -89,9 +89,42 @@ function actionRow(id, iconName, label, extra = '') {
     el('button', { type: 'button', class: 'action', role: 'menuitem', onclick: () => choose(id) }, el('span', { class: 'ico', html: ICONS[iconName] }), label));
 }
 
+function stwBoard(text) {
+  const data = model.stwMissions;
+  const icons = data?.assets?.icons || {};
+  const entries = (data?.missions || []).map((mission) => {
+    const art = data.assets?.missions?.[mission.assetId];
+    return el('article', { class: 'stw-mini' },
+      art ? el('img', { class: 'stw-mini-art', src: art, alt: '' }) : null,
+      el('div', { class: 'stw-mini-copy' },
+        el('span', { class: 'stw-mini-name' }, mission.name),
+        el('span', { class: 'stw-mini-location' }, `${mission.zone} · ${mission.biome}`)),
+      el('div', { class: 'stw-mini-stats' },
+        el('span', {},
+          icons.powerLevel ? el('img', { src: icons.powerLevel, alt: '' }) : null,
+          mission.powerLevel),
+        el('span', {},
+          icons.vbucks ? el('img', { src: icons.vbucks, alt: '' }) : null,
+          mission.vbucks)));
+  });
+  if (!entries.length) {
+    entries.push(el('p', { class: 'stw-mini-empty' },
+      data ? (model.stwError ? text.stwStale : text.stwNone)
+        : model.stwLoading ? text.stwLoading : text.stwLoadFailed || 'Could not load missions.'));
+  }
+  return el('section', { class: 'stw-mini-board', 'aria-label': text.stwHeader || 'Save the World' },
+    el('header', { class: 'stw-mini-heading' },
+      el('span', {}, text.stwHeader || 'Save the World'),
+      el('strong', {},
+        icons.vbucks ? el('img', { src: icons.vbucks, alt: '' }) : null,
+        new Intl.NumberFormat(model.locale).format(data?.totalVbucks || 0))),
+    el('div', { class: 'stw-mini-list' }, ...entries));
+}
+
 function render() {
   const text = model.text || {};
   const parts = [];
+  parts.push(stwBoard(text));
   if (model.accounts.length) {
     parts.push(
       el('div', { class: 'heading' }, text.accounts || ''),

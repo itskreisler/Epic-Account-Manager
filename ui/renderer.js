@@ -37,6 +37,7 @@ const ICONS = {
   chevron: SVG('<path d="m6 9 6 6 6-6"/>'),
   image: SVG('<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>'),
   folder: SVG('<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>'),
+  missions: SVG('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080"><path fill="currentColor" fill-rule="evenodd" d="M6.4 540a533.6 533.6 0 1 0 1067.2 0A533.6 533.6 0 1 0 6.4 540m268.1-201.4 139.9 402.8h251.2l139.9-402.8H464.8l65.8 295.8h18.8l65.8-295.8Z"/></svg>'),
 };
 function icon(name) {
   const s = document.createElement('span');
@@ -64,6 +65,13 @@ let state = { profiles: [], settings: {}, version: '' };
 let session = null; // { username, activeProfile, epicRunning } from the `status` command
 let busy = false;
 let statusSeq = 0;
+let missionsOpen = false;
+let missionsShown = false; // what the panel reflects; missionsOpen is what the user asked for
+let missionsTurn = 0; // aborts a pending close when the board is reopened mid-animation
+let missionsLoading = false;
+let missionsError = '';
+let missionsRefreshTimer = null;
+let missionsResetTimer = null;
 let view = 'home'; // 'home' | 'settings'
 let openDialogCtl = null;
 let introPending = true; // the tiles rise in once, on the first render with accounts
@@ -177,6 +185,9 @@ function syncTray(ordered = profileList(state.profiles, prefs.sort, I18N.locale,
       note: p.legacy ? t('tile.legacyShort') : (p.note || null),
     })),
     games: quickGames().map((game) => ({ id: game.id, name: game.name, checked: game.id === state.settings.quickGame })),
+    stwMissions: state.settings.stwMissions || null,
+    stwLoading: missionsLoading,
+    stwError: !!missionsError,
     open: t('tray.open'),
     quit: t('tray.quit'),
     launch: t('tray.launch'),
@@ -194,6 +205,14 @@ function syncTray(ordered = profileList(state.profiles, prefs.sort, I18N.locale,
       used: t('tile.used', { when: '{when}' }),
       never: t('tile.neverUsed'),
       now: t('rel.now'),
+      stwHeader: t('stw.header'),
+      stwTotal: t('stw.total'),
+      stwPowerLevel: t('stw.powerLevel'),
+      stwMissionReward: t('stw.missionReward'),
+      stwLoading: t('stw.loading'),
+      stwNone: t('stw.none'),
+      stwLoadFailed: t('stw.loadFailed'),
+      stwStale: t('stw.stale'),
     },
   };
   const key = JSON.stringify(menu);
@@ -438,6 +457,9 @@ function clearSearch() {
 }
 
 function renderStatic() {
+  $('#btnMissions').replaceChildren(icon('missions'));
+  $('#btnMissions').title = t('stw.open');
+  $('#btnMissions').setAttribute('aria-label', t('stw.open'));
   $('#btnSettings').replaceChildren(icon('gear'));
   $('#btnSettings').title = t('bar.settings');
   $('#btnSettings').setAttribute('aria-label', t('bar.settings'));
@@ -617,9 +639,194 @@ function renderEmpty(visibleCount, query) {
 
 function renderAll() {
   renderStatic();
+  renderMissions();
   renderSession();
   renderGrid();
   renderLaunch();
+}
+
+/* The board opens and closes like the other overlays: it is shown at once, animated in, and hidden only
+   when the exit finishes, so a quick second click takes the animation over (see setBusy and showView). */
+function applyMissionsVisibility(panel) {
+  if (missionsOpen === missionsShown) return;
+  missionsShown = missionsOpen;
+  const turn = ++missionsTurn;
+  panel.getAnimations().forEach((animation) => animation.cancel());
+  panel.inert = !missionsOpen;
+  if (missionsOpen) {
+    panel.hidden = false;
+    startStwReset();
+    Motion.play(panel, [
+      { opacity: 0, transform: 'translateY(-10px) scale(.96)' },
+      { opacity: 1, transform: 'none' },
+    ], { duration: 300, easing: Motion.ease.out, fill: 'backwards' });
+    return;
+  }
+  stopStwReset();
+  Motion.play(panel, [
+    { opacity: 1, transform: 'none' },
+    { opacity: 0, transform: 'translateY(-8px) scale(.97)' },
+  ], { duration: 180, easing: Motion.ease.inOut, fill: 'forwards' }).then(() => {
+    if (turn !== missionsTurn) return;
+    panel.hidden = true;
+    panel.getAnimations().forEach((animation) => animation.cancel());
+  });
+}
+
+/* The alerts turn over at 00:00 UTC: 19:00 in Colombia and 21:00 in Argentina are the same instant. */
+function nextStwReset(now = Date.now()) {
+  const date = new Date(now);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
+}
+
+function stwCountdown(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${pad(Math.floor(total / 3600))}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`;
+}
+
+function stwResetLabel() {
+  const reset = nextStwReset();
+  return {
+    text: t('stw.resetIn', { time: stwCountdown(reset - Date.now()) }),
+    title: new Date(reset).toLocaleString(I18N.locale, { dateStyle: 'medium', timeStyle: 'short' }),
+  };
+}
+
+/* Only runs while the board is open; renderMissions rebuilds the header, so look the span up by id. */
+function paintStwReset() {
+  const el = $('#stwReset');
+  if (!el) return;
+  const { text, title } = stwResetLabel();
+  el.textContent = text;
+  el.title = title;
+  el.setAttribute('aria-label', text);
+}
+
+function startStwReset() {
+  if (missionsResetTimer) return;
+  paintStwReset();
+  missionsResetTimer = setInterval(paintStwReset, 1000);
+}
+
+function stopStwReset() {
+  if (!missionsResetTimer) return;
+  clearInterval(missionsResetTimer);
+  missionsResetTimer = null;
+}
+
+/* The alerts turn over at 00:00 UTC, so the board asks for the new day once the countdown runs out.
+   The timer lives outside the panel: a closed board and the tray total still get today's missions. */
+let missionsResetTick = null;
+const missionsResetMargin = 5000; // let the upstream regenerate before asking
+
+function scheduleStwResetTick() {
+  clearTimeout(missionsResetTick);
+  missionsResetTick = setTimeout(runStwResetTick, Math.max(1000, nextStwReset() - Date.now() + missionsResetMargin));
+}
+
+async function runStwResetTick() {
+  missionsResetTick = null;
+  // A manual refresh is in flight; the reset must not be lost, so look again in a moment.
+  if (missionsLoading) { missionsResetTick = setTimeout(runStwResetTick, 5000); return; }
+  await refreshStw(true);
+  scheduleStwResetTick();
+}
+
+function renderMissions() {
+  const panel = $('#stwPanel');
+  const button = $('#btnMissions');
+  const missions = state.settings.stwMissions;
+  const assets = missions?.assets || {};
+  const iconUrl = (key) => assets.icons?.[key] || '';
+  button.setAttribute('aria-expanded', String(missionsOpen));
+  button.classList.toggle('active', missionsOpen);
+  // The panel is rebuilt on every refresh and language change; keep the reader where they were.
+  const hadFocus = missionsOpen && panel.contains(document.activeElement);
+  const scrollTop = panel.scrollTop;
+  const refresh = h('button', {
+    type: 'button',
+    class: `icon-btn stw-refresh${missionsLoading ? ' spinning' : ''}`,
+    title: t(missionsLoading ? 'stw.refreshing' : 'stw.refresh'),
+    'aria-label': t(missionsLoading ? 'stw.refreshing' : 'stw.refresh'),
+    'aria-disabled': missionsLoading ? 'true' : null,
+    onclick: scheduleStwRefresh,
+  }, icon('refresh'));
+  const total = h('div', { class: 'stw-total' },
+    iconUrl('vbucks') ? h('img', { src: iconUrl('vbucks'), alt: '', class: 'stw-vbucks-icon' }) : null,
+    h('strong', {}, new Intl.NumberFormat(I18N.locale).format(missions?.totalVbucks || 0)));
+  const content = [];
+
+  if (missions?.missions?.length) {
+    const powerIcon = iconUrl('powerLevel');
+    const missionAssets = assets.missions || {};
+    for (const mission of [...missions.missions].sort((a, b) => a.powerLevel - b.powerLevel)) {
+      const art = missionAssets[mission.assetId];
+      content.push(h('article', { class: 'stw-mission' },
+        art ? h('img', { class: 'stw-mission-art', src: art, alt: '', loading: 'lazy', decoding: 'async' }) : null,
+        h('div', { class: 'stw-mission-copy' },
+          h('h3', {}, mission.name),
+          h('p', { class: 'stw-location' }, `${mission.zone} · ${mission.biome}`)),
+        h('div', { class: 'stw-mission-stats' },
+          h('span', { title: t('stw.powerLevel'), 'aria-label': `${t('stw.powerLevel')}: ${mission.powerLevel}` },
+            powerIcon ? h('img', { src: powerIcon, alt: '', class: 'stw-stat-icon' }) : null,
+            mission.powerLevel),
+          h('span', { title: t('stw.missionReward'), 'aria-label': `${t('stw.missionReward')}: ${mission.vbucks}` },
+            iconUrl('vbucks') ? h('img', { src: iconUrl('vbucks'), alt: '', class: 'stw-stat-icon' }) : null,
+            mission.vbucks))));
+    }
+  } else if (missionsLoading) {
+    content.push(h('p', { class: 'stw-empty pulse' }, t('stw.loading')));
+  } else if (missionsError) {
+    content.push(h('p', { class: 'stw-empty' }, missions ? t('stw.stale') : t('stw.loadFailed')));
+  } else if (missions) {
+    content.push(h('p', { class: 'stw-empty' }, t('stw.none')));
+  } else {
+    content.push(h('p', { class: 'stw-empty pulse' }, t('stw.loading')));
+  }
+
+  const reset = stwResetLabel();
+  const resetEl = h('span', {
+    id: 'stwReset', class: 'stw-reset', 'aria-live': 'off', title: reset.title, 'aria-label': reset.text,
+  }, reset.text);
+
+  panel.replaceChildren(
+    h('div', { class: 'stw-panel-title' },
+      h('div', {}, h('span', { class: 'stw-kicker' }, t('stw.header')),
+        h('h2', {}, t('stw.total'))),
+      h('div', { class: 'stw-title-actions' }, resetEl, refresh)),
+    total,
+    h('div', { class: 'stw-missions-list', 'aria-busy': missionsLoading ? 'true' : 'false' }, content));
+  panel.scrollTop = scrollTop;
+  if (hadFocus) panel.querySelector('.stw-refresh')?.focus({ preventScroll: true });
+  applyMissionsVisibility(panel);
+}
+
+function scheduleStwRefresh() {
+  if (missionsLoading) return;
+  clearTimeout(missionsRefreshTimer);
+  missionsRefreshTimer = setTimeout(() => {
+    missionsRefreshTimer = null;
+    refreshStw();
+  }, 450);
+}
+
+async function refreshStw(silent = false) {
+  if (missionsLoading || !window.api?.refreshStw) return;
+  missionsLoading = true;
+  missionsError = '';
+  renderMissions();
+  syncTray();
+  const result = await rpc(window.api.refreshStw(I18N.locale));
+  missionsLoading = false;
+  if (result.ok) {
+    applyState(result.data);
+  } else {
+    missionsError = errorText(result.error);
+    renderMissions();
+    syncTray();
+    if (!silent) toast(missionsError, 'err');
+  }
 }
 
 /* ----------------------------------------------------------------- status */
@@ -839,6 +1046,7 @@ function closeSettings() {
 
 function openSettings() {
   if (busy) return;
+  if (missionsOpen) { missionsOpen = false; renderMissions(); }
   if (openDialogCtl) openDialogCtl.close(null);
   renderSettings();
   showView('settings');
@@ -852,6 +1060,7 @@ function setLocale(code) {
   prefs.locale = I18N.setLocale(code);
   prefs.save();
   renderAll();
+  if (window.api && state.settings.stwMissions) refreshStw(true);
   if (view === 'settings') {
     renderSettings();
     $('#viewSettings select[data-language]')?.focus();
@@ -1021,6 +1230,13 @@ function moveFocus(key) {
 
 document.addEventListener('keydown', (e) => {
   if (busy || openDialogCtl || e.defaultPrevented) return;
+  if (e.key === 'Escape' && missionsOpen && view === 'home') {
+    e.preventDefault();
+    missionsOpen = false;
+    renderMissions();
+    $('#btnMissions').focus();
+    return;
+  }
   if (view === 'settings') {
     if (e.key === 'Escape' || (e.ctrlKey && e.key === ',')) { e.preventDefault(); closeSettings(); }
     return;
@@ -1043,6 +1259,16 @@ async function init() {
   renderStatic();
   if (!window.api) { $('#main').replaceChildren(h('p', { class: 'hint' }, t('app.apiMissing'))); return; }
   $('#btnSettings').addEventListener('click', openSettings);
+  $('#btnMissions').addEventListener('click', () => {
+    missionsOpen = !missionsOpen;
+    renderMissions();
+  });
+  /* A popover, so a click anywhere else (the same rule the profile menus follow) puts it away. */
+  document.addEventListener('mousedown', (e) => {
+    if (!missionsOpen || e.target.closest('.stw-control')) return;
+    missionsOpen = false;
+    renderMissions();
+  });
   $('#search').addEventListener('input', renderGrid);
   renderSession();
   // The top bar comes down from above, then the title and the status capsule rise; the tiles follow (see renderTile).
@@ -1051,6 +1277,7 @@ async function init() {
 
   const data = await call(window.api.state());
   if (data) applyState(data);
+  refreshStw(true);
   refreshGames();
   refreshStatus();
   void checkAtStartup();

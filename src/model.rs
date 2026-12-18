@@ -43,6 +43,8 @@ pub struct Settings {
     pub quick_game: Option<String>,
     /// Ask before a switch with a quick game closes a running one.
     pub confirm_game_close: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stw_missions: Option<StwMissions>,
 }
 
 impl Default for Settings {
@@ -55,8 +57,37 @@ impl Default for Settings {
             quick_games: Vec::new(),
             quick_game: None,
             confirm_game_close: true,
+            stw_missions: None,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StwMission {
+    pub power_level: u32,
+    pub vbucks: u32,
+    pub zone: String,
+    pub biome: String,
+    pub name: String,
+    pub asset_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedStwAsset {
+    pub source_url: String,
+    pub data_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StwMissions {
+    pub total_vbucks: u32,
+    pub missions: Vec<StwMission>,
+    pub assets: BTreeMap<String, CachedStwAsset>,
+    pub updated_at: String,
+    pub locale: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

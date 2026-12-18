@@ -10,6 +10,7 @@ pub mod model;
 pub mod platform;
 pub mod snapshot;
 pub mod store;
+pub mod stw;
 pub mod tray;
 
 #[cfg(windows)]

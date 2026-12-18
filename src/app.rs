@@ -5,7 +5,7 @@ use crate::crypto;
 use crate::error::{Error, Result};
 use crate::games::{self, InstalledGame};
 use crate::launcher::{self, GameChoice};
-use crate::model::{Db, Opened, Profile, Token};
+use crate::model::{Db, Opened, Profile, StwMissions, Token};
 use crate::platform::{Icon, Platform};
 use crate::snapshot::{self, Cleared};
 use crate::store::Store;
@@ -78,6 +78,32 @@ fn now_str() -> String {
     chrono::Local::now().format("%Y-%m-%d %H:%M").to_string()
 }
 
+fn public_stw_missions(missions: &StwMissions) -> Value {
+    let mission_assets: std::collections::BTreeMap<&str, &str> = missions
+        .missions
+        .iter()
+        .filter_map(|mission| {
+            missions
+                .assets
+                .get(&format!("missions.{}", mission.asset_id))
+                .map(|asset| (mission.asset_id.as_str(), asset.data_url.as_str()))
+        })
+        .collect();
+    json!({
+        "totalVbucks": missions.total_vbucks,
+        "missions": missions.missions,
+        "assets": {
+            "missions": mission_assets,
+            "icons": {
+                "vbucks": missions.assets.get("icons.vbucks").map(|asset| &asset.data_url),
+                "powerLevel": missions.assets.get("icons.powerLevel").map(|asset| &asset.data_url),
+            }
+        },
+        "updatedAt": missions.updated_at,
+        "locale": missions.locale,
+    })
+}
+
 impl App {
     pub fn new(platform: Arc<dyn Platform>) -> Self {
         let store = Store::new(platform.data_dir());
@@ -125,6 +151,7 @@ impl App {
                 self.updates.call(cmd, arg, &*self.platform)
             }
             "state" => Ok(self.public_state(&self.store.load()?)),
+            "refreshStw" => self.refresh_stw(arg),
             "status" => self.status(),
             "save" => {
                 let _g = self.lock()?;
@@ -231,8 +258,20 @@ impl App {
                 "quickGame": db.settings.quick_game,
                 "epicPath": db.settings.epic_path,
                 "resolvedEpicPath": self.epic_path(db).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+                "stwMissions": db.settings.stw_missions.as_ref().map(public_stw_missions),
             }
         })
+    }
+
+    fn refresh_stw(&self, arg: &Value) -> Result<Value> {
+        let locale = arg_str(arg, "lang");
+        let db = self.store.load()?;
+        let refreshed = crate::stw::fetch_missions(locale, db.settings.stw_missions.as_ref())?;
+        let _g = self.wait_lock();
+        let mut db = self.store.load()?;
+        db.settings.stw_missions = Some(refreshed);
+        self.store.save(&db)?;
+        Ok(self.public_state(&db))
     }
 
     /// Profiles are protected by Windows DPAPI only. Older password-protected profiles
@@ -652,4 +691,65 @@ fn migrate_legacy_data(platform: &dyn Platform, store: &Store) {
 fn valid_avatar(s: &str) -> bool {
     let Some(body) = s.strip_prefix(PNG_PREFIX) else { return false };
     !body.is_empty() && s.len() <= MAX_AVATAR_LEN && body.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{CachedStwAsset, StwMission};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn public_missions_expose_cached_assets_once_as_data_urls() {
+        let mut assets = BTreeMap::new();
+        assets.insert(
+            "missions.fight-the-storm".to_string(),
+            CachedStwAsset {
+                source_url: "https://stw-daily.vercel.app/stw/dark/Fight.png".to_string(),
+                data_url: "data:image/png;base64,ZmFrZQ==".to_string(),
+            },
+        );
+        assets.insert(
+            "icons.vbucks".to_string(),
+            CachedStwAsset {
+                source_url: "https://stw-daily.vercel.app/stw/dark/V_Bucks.png".to_string(),
+                data_url: "data:image/png;base64,dmJ1Y2tz".to_string(),
+            },
+        );
+        assets.insert(
+            "icons.powerLevel".to_string(),
+            CachedStwAsset {
+                source_url: "https://stw-daily.vercel.app/stw/dark/bolt.png".to_string(),
+                data_url: "data:image/png;base64,cG93ZXI=".to_string(),
+            },
+        );
+        let value = public_stw_missions(&StwMissions {
+            total_vbucks: 50,
+            missions: vec![StwMission {
+                power_level: 9,
+                vbucks: 50,
+                zone: "Stonewood".to_string(),
+                biome: "Suburbs".to_string(),
+                name: "Fight the Storm".to_string(),
+                asset_id: "fight-the-storm".to_string(),
+            }],
+            assets,
+            updated_at: "2026-01-01T00:00:00Z".to_string(),
+            locale: "en".to_string(),
+        });
+
+        assert_eq!(value["totalVbucks"], 50);
+        assert_eq!(value["missions"][0]["assetId"], "fight-the-storm");
+        assert_eq!(
+            value["assets"]["missions"]["fight-the-storm"],
+            "data:image/png;base64,ZmFrZQ=="
+        );
+        assert_eq!(
+            value["assets"]["icons"]["vbucks"],
+            "data:image/png;base64,dmJ1Y2tz"
+        );
+        assert!(value["assets"]["missions"]["fight-the-storm"]
+            .get("sourceUrl")
+            .is_none());
+    }
 }

@@ -36,6 +36,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_UI_WindowsAndMessaging",
   "Win32_UI_Accessibility",
 ] }
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
 png = "0.18"
 semver = "1"
 sha2 = "0.11"

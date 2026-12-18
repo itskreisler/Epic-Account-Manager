@@ -80,6 +80,7 @@ const BRIDGE_JS: &str = r#"
     rename: (oldName, newName) => call('rename', { oldName, newName }),
     remove: (name) => call('remove', { name }),
     settings: (patch) => call('settings', patch),
+    refreshStw: (lang) => call('refreshStw', { lang }),
     browse: (opts) => call('browse', opts || {}),
     launch: () => call('launch'),
     pickImage: (opts) => call('pickImage', opts || {}),

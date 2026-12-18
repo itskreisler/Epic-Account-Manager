@@ -71,6 +71,10 @@ body:has(#viewSettings:not([hidden])) .ambient { opacity: 0; }
 .icon-btn.round:hover { background: rgba(255, 255, 255, .1); }
 .icon-btn:active { transform: scale(.9); transition-duration: .08s; }
 .icon-btn svg { transition: transform .5s var(--ease-out); }
+/* aria-disabled instead of disabled: the refresh button keeps focus while it waits for the API. */
+.icon-btn[aria-disabled="true"] { opacity: .45; cursor: default; }
+.icon-btn[aria-disabled="true"]:hover { background: none; color: var(--muted); }
+.icon-btn[aria-disabled="true"]:active { transform: none; }
 #btnSettings.has-update { position: relative; }
 #btnSettings.has-update::after { content: ''; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 #btnSettings:hover svg { transform: rotate(75deg); }
@@ -92,6 +96,54 @@ body:has(#viewSettings:not([hidden])) .ambient { opacity: 0; }
 .search:focus-within, .search.filled { width: 260px; background: rgba(0, 0, 0, .5); border-color: rgba(255, 255, 255, .3); color: var(--text); cursor: text; }
 .search:focus-within input, .search.filled input { opacity: 1; }
 .search:focus-within { box-shadow: 0 0 0 4px rgba(110, 160, 255, .14); }
+
+/* Compact daily mission board, anchored beside the settings control. */
+.stw-control { position: relative; }
+.stw-panel {
+  position: absolute; z-index: 45; top: calc(100% + 10px); right: 0;
+  transform-origin: top right;
+  width: min(390px, calc(100vw - 32px)); max-height: min(650px, calc(100vh - 92px)); overflow: auto;
+  padding: 18px; border: 1px solid rgba(255, 255, 255, .13); border-radius: 16px;
+  background: linear-gradient(145deg, rgba(31, 35, 40, .98), rgba(17, 18, 21, .99));
+  box-shadow: 0 22px 65px rgba(0, 0, 0, .62), inset 0 1px rgba(255, 255, 255, .045);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+  scrollbar-width: thin; scrollbar-color: var(--hover) transparent;
+}
+.stw-panel-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.stw-title-actions { display: flex; align-items: center; gap: 10px; }
+.stw-reset { color: #9299a2; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stw-panel-title h2 { margin-top: 3px; font-size: 19px; font-weight: 550; letter-spacing: -.025em; }
+.stw-kicker { color: #aeb8c4; font-size: 11px; font-weight: 650; letter-spacing: .1em; text-transform: uppercase; }
+.stw-refresh { flex: none; }
+.stw-refresh.spinning svg { animation: stw-spin .9s linear infinite; }
+@keyframes stw-spin { to { transform: rotate(360deg); } }
+.stw-total {
+  display: flex; align-items: center; gap: 8px; margin: 15px 0 14px; padding: 12px 14px;
+  border: 1px solid rgba(232, 176, 90, .22); border-radius: 12px;
+  background: linear-gradient(100deg, rgba(232, 176, 90, .12), rgba(232, 176, 90, .035));
+  color: #f0c66f; font-size: 23px; font-variant-numeric: tabular-nums;
+}
+.stw-total strong { font-family: var(--display); font-weight: 650; letter-spacing: -.03em; }
+.stw-vbucks-icon { width: 23px; height: 23px; object-fit: contain; }
+.stw-missions-list { display: grid; gap: 8px; }
+.stw-mission {
+  display: grid; grid-template-columns: 43px minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  min-height: 66px; padding: 9px; border: 1px solid rgba(255, 255, 255, .07); border-radius: 12px;
+  background: rgba(255, 255, 255, .035); animation: stw-arrive .32s var(--ease-out) both;
+}
+.stw-mission:nth-child(2) { animation-delay: 35ms; }
+.stw-mission:nth-child(3) { animation-delay: 70ms; }
+.stw-mission:nth-child(4) { animation-delay: 105ms; }
+.stw-mission:hover { border-color: rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .055); }
+@keyframes stw-arrive { from { opacity: 0; transform: translateY(5px); } }
+.stw-mission-art { width: 43px; height: 43px; border-radius: 9px; object-fit: cover; background: #101113; }
+.stw-mission-copy { min-width: 0; }
+.stw-mission-copy h3 { overflow: hidden; color: #f1f3f5; font-size: 12.5px; font-weight: 600; line-height: 1.35; text-overflow: ellipsis; }
+.stw-location { overflow: hidden; margin-top: 4px; color: #9299a2; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.stw-mission-stats { display: grid; justify-items: end; gap: 5px; color: #d7dce2; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.stw-mission-stats span { display: flex; align-items: center; gap: 4px; }
+.stw-stat-icon { width: 13px; height: 13px; object-fit: contain; }
+.stw-empty { padding: 22px 10px 12px; color: var(--muted); font-size: 13px; line-height: 1.5; text-align: center; }
 
 /* ---- stage: everything is centred in the window ---- */
 .stage { flex: 1; min-height: 0; overflow-y: auto; display: flex; padding: 0 32px 56px; }
