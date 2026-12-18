@@ -15,17 +15,6 @@ const MAX_TOTAL_IMAGE_BYTES: u64 = 12 * 1024 * 1024;
 const MAX_MISSIONS: usize = 32;
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ApiMission {
-    power_level: u32,
-    vbucks: u32,
-    zone: String,
-    biome: String,
-    name: String,
-    asset_id: String,
-}
-
-#[derive(Debug, Deserialize)]
 struct ImageVariants {
     white: String,
 }
@@ -47,7 +36,7 @@ struct ApiAssets {
 struct ApiResponse {
     #[serde(rename = "totalVbucks")]
     total_vbucks: u32,
-    missions: Vec<ApiMission>,
+    missions: Vec<StwMission>,
     assets: ApiAssets,
 }
 
@@ -143,18 +132,7 @@ fn sort_missions(missions: &mut [StwMission]) {
     missions.sort_by_key(|mission| mission.power_level);
 }
 
-fn collect_missions(missions: Vec<ApiMission>) -> Vec<StwMission> {
-    let mut missions: Vec<StwMission> = missions
-        .into_iter()
-        .map(|mission| StwMission {
-            power_level: mission.power_level,
-            vbucks: mission.vbucks,
-            zone: mission.zone,
-            biome: mission.biome,
-            name: mission.name,
-            asset_id: mission.asset_id,
-        })
-        .collect();
+fn collect_missions(mut missions: Vec<StwMission>) -> Vec<StwMission> {
     sort_missions(&mut missions);
     missions
 }
