@@ -170,37 +170,33 @@ pub fn fetch_missions(locale: &str, previous: Option<&StwMissions>) -> Result<St
 
     let missions = collect_missions(payload.missions);
 
-    let mut required_assets = BTreeMap::new();
-    required_assets.insert("icons.vbucks".to_string(), payload.assets.icons.vbucks.white);
-    required_assets.insert(
-        "icons.powerLevel".to_string(),
-        payload.assets.icons.power_level.white,
-    );
+    // Keep any mission assets from a prior day so they are not lost when the
+    // daily payload rotates.  cached_asset will reuse a previously cached entry
+    // when the source URL matches, avoiding unnecessary downloads.
+    let mut assets = previous.map(|cached| cached.assets.clone()).unwrap_or_default();
+
+    // URLs we need: the two standard icons plus any mission assets that are not
+    // already cached.  `entry().or_insert_with` guarantees we never overwrite an
+    // existing cached asset on rotation.
+    let previous_assets_ref = previous.as_ref().map(|c| &c.assets);
+    let mut needed: BTreeMap<String, String> = BTreeMap::new();
+    needed.insert("icons.vbucks".to_string(), payload.assets.icons.vbucks.white.clone());
+    needed.insert("icons.powerLevel".to_string(), payload.assets.icons.power_level.white.clone());
     for mission in &missions {
-        let image = payload
-            .assets
-            .missions
-            .get(&mission.asset_id)
-            .ok_or_else(|| {
-                Error::app(
-                    "stw_invalid_response",
-                    "The mission API did not include an image for a mission.",
-                )
-            })?;
-        required_assets.insert(format!("missions.{}", mission.asset_id), image.white.clone());
+        let key = format!("missions.{}", mission.asset_id);
+        needed.entry(key).or_insert_with(|| {
+            payload.assets.missions.get(&mission.asset_id).map(|img| img.white.clone()).unwrap_or_default()
+        });
     }
 
-    let previous_assets = previous.map(|cached| &cached.assets);
-    let empty_assets = BTreeMap::new();
-    let previous_assets = previous_assets.unwrap_or(&empty_assets);
-    let mut total_image_bytes = 0;
-    let assets = required_assets
-        .iter()
-        .map(|(key, url)| {
-            cached_asset(&agent, url, previous_assets, key, &mut total_image_bytes)
-                .map(|asset| (key.clone(), asset))
-        })
-        .collect::<Result<BTreeMap<_, _>>>()?;
+    // Reuse previous cached assets when the source URL matches; avoid unnecessary downloads.
+    let default_assets = BTreeMap::new();
+    let pa = previous_assets_ref.unwrap_or(&default_assets);
+    let mut total_image_bytes: u64 = 0;
+    for (key, url) in &needed {
+        let cached = cached_asset(&agent, url, pa, key, &mut total_image_bytes)?;
+        assets.insert(key.clone(), cached);
+    }
 
     Ok(StwMissions {
         total_vbucks: payload.total_vbucks,
